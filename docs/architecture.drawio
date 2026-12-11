@@ -1,0 +1,118 @@
+<mxfile host="app.diagrams.net" agent="ChatGPT">
+  <diagram id="architecture" name="Архитектура">
+    <mxGraphModel dx="2509" dy="1377" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="client" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="Водитель&lt;br&gt;Web / Mobile" vertex="1">
+          <mxGeometry height="55" width="150" x="345" y="-90" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#6c8ebf;fontSize=12;" value="Kong API Gateway&lt;br&gt;HTTPS / JWT" vertex="1">
+          <mxGeometry height="60" width="180" x="330" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="keycloak" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#6c8ebf;fontSize=12;" value="Keycloak&lt;br&gt;OIDC" vertex="1">
+          <mxGeometry height="60" width="140" x="615" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="catalog" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="parking-catalog-service&lt;br&gt;PostgreSQL + Redis" vertex="1">
+          <mxGeometry height="75" width="220" x="-70" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="booking" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="booking-service&lt;br&gt;PostgreSQL + Redis" vertex="1">
+          <mxGeometry height="75" width="200" x="220" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="payment" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=24;" value="payment-service&lt;br&gt;PostgreSQL" vertex="1">
+          <mxGeometry height="75" width="180" x="775" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="access" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="access-control-service&lt;br&gt;PostgreSQL" vertex="1">
+          <mxGeometry height="75" width="210" x="990" y="95" as="geometry" />
+        </mxCell>
+        <mxCell id="notify" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="notification-service&lt;br&gt;MongoDB" vertex="1">
+          <mxGeometry height="75" width="220" x="395" y="490" as="geometry" />
+        </mxCell>
+        <mxCell id="kafka" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#6c8ebf;fontSize=12;" value="Apache Kafka&lt;br&gt;booking.events / payment.events / access.events" vertex="1">
+          <mxGeometry height="55" width="450" x="280" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="provider" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#6c8ebf;fontSize=12;" value="Платёжный провайдер" vertex="1">
+          <mxGeometry height="55" width="190" x="770" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="client" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="gateway" value="HTTPS">
+          <mxGeometry relative="1" x="-0.1474" y="40" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="420" y="30" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;" target="keycloak" value="OIDC / JWT">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;" target="catalog" value="REST">
+          <mxGeometry relative="1" x="-0.1325" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="gateway" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;" target="booking" value="REST">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="booking" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;" target="catalog" value="GET space">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="booking" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;" target="payment" value="POST payment">
+          <mxGeometry relative="1" x="0.2394" y="-3" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="720" y="227.5" />
+              <mxPoint x="720" y="227.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="payment" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=none;strokeWidth=1.5;startArrow=classic;startFill=1;endFill=0;" target="provider" value="HTTPS webhook">
+          <mxGeometry relative="1" x="0.4286" y="45" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="booking" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" target="kafka" value="booking.*">
+          <mxGeometry relative="1" x="0.3333" as="geometry">
+            <Array as="points">
+              <mxPoint x="320" y="282.5" />
+              <mxPoint x="450" y="282.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="payment" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" target="kafka" value="payment.*">
+          <mxGeometry relative="1" x="0.1022" as="geometry">
+            <mxPoint as="offset" />
+            <Array as="points">
+              <mxPoint x="540" y="197.5" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="kafka" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" value="payment.completed / failed">
+          <mxGeometry relative="1" x="-0.171" y="80" as="geometry">
+            <mxPoint as="offset" />
+            <mxPoint x="250" y="267.03" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="kafka" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" target="access" value="booking.confirmed / cancelled">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" edge="1" parent="1" source="kafka" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" target="notify" value="domain events">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" edge="1" parent="1" source="access" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;dashed=1;dashPattern=6 4;" target="kafka" value="access.granted / revoked">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="DdiM5_VWjZY1-jwgS2p0-2" edge="1" parent="1" source="payment" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;exitX=0.811;exitY=0.013;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.795;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;fontFamily=Helvetica;" target="provider" value="POST /payments">
+          <mxGeometry height="50" relative="1" width="50" x="0.4509" as="geometry">
+            <mxPoint y="1" as="offset" />
+            <mxPoint x="540" y="280" as="sourcePoint" />
+            <mxPoint x="590" y="230" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="DdiM5_VWjZY1-jwgS2p0-3" edge="1" parent="1" source="booking" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;strokeWidth=1.5;exitX=1;exitY=0.92;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.75;entryY=1;entryDx=0;entryDy=0;" target="access" value="GET vehicle eligibility">
+          <mxGeometry height="50" relative="1" width="50" x="-0.0055" as="geometry">
+            <mxPoint x="540" y="280" as="sourcePoint" />
+            <mxPoint x="590" y="230" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
