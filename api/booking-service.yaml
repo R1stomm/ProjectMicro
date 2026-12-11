@@ -1,0 +1,251 @@
+openapi: 3.1.0
+info:
+  title: booking-service
+  version: 1.0.0
+  description: Бронирование парковочных мест и управление интервалами.
+servers:
+  - url: https://api.parking.example
+tags:
+  - name: public
+  - name: internal
+paths:
+  /api/v1/bookings:
+    post:
+      tags: [public]
+      summary: Забронировать парковочное место и удерживать его 10 минут
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+            example:
+              spaceId: "space-A-017"
+              vehiclePlate: "A123BC"
+              startsAt: "2026-12-15T10:00:00Z"
+              endsAt: "2026-12-15T12:00:00Z"
+      responses:
+        '201':
+          description: Бронирование создано и ожидает оплаты
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+              example:
+                id: "book-501"
+                spaceId: "space-A-017"
+                status: PENDING_PAYMENT
+                amount: 1000
+                currency: RUB
+                expiresAt: "2026-12-11T12:10:00Z"
+                paymentUrl: "https://pay.example/checkout/abc"
+        '400':
+          description: Некорректный интервал
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Место занято на выбранный интервал или конфликт идемпотентности
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Каталог или платёжный сервис временно недоступен
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      tags: [public]
+      summary: Получить бронирования текущего водителя
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED] }
+      responses:
+        '200':
+          description: Страница бронирований
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer }
+              example:
+                items: [{ id: "book-501", spaceId: "space-A-017", status: CONFIRMED, amount: 1000, currency: RUB }]
+                page: 1
+                size: 20
+                total: 1
+        '400':
+          description: Некорректная пагинация
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}:
+    get:
+      tags: [public]
+      summary: Получить бронирование
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Бронирование
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронирование не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}/extend:
+    post:
+      tags: [public]
+      summary: Продлить время бронирования
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newEndsAt]
+              properties:
+                newEndsAt: { type: string, format: date-time }
+            example:
+              newEndsAt: "2026-12-15T13:00:00Z"
+      responses:
+        '200':
+          description: Бронирование продлено
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '409':
+          description: Следующий интервал занят или бронь нельзя продлить
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          description: Бронирование не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}/cancel:
+    post:
+      tags: [public]
+      summary: Отменить бронирование
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      responses:
+        '200':
+          description: Бронирование отменено
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронирование не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Текущий статус не допускает отмену
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/bookings/{bookingId}/confirm:
+    post:
+      tags: [internal]
+      summary: Подтвердить бронь после успешной оплаты
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: X-Correlation-Id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Бронь подтверждена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронь не найдена
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Бронь истекла или отменена
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+components:
+  parameters:
+    BookingId:
+      in: path
+      name: bookingId
+      required: true
+      schema: { type: string }
+  schemas:
+    CreateBookingRequest:
+      type: object
+      required: [spaceId, vehiclePlate, startsAt, endsAt]
+      properties:
+        spaceId: { type: string }
+        vehiclePlate: { type: string, minLength: 4, maxLength: 12 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    Booking:
+      type: object
+      required: [id, spaceId, status, amount, currency]
+      properties:
+        id: { type: string }
+        spaceId: { type: string }
+        vehiclePlate: { type: string }
+        status: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED] }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        paymentUrl: { type: string, format: uri }
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        occurredAt: { type: string, format: date-time }
+        schemaVersion: { type: integer, minimum: 1 }
+        correlationId: { type: string, format: uuid }
+        payload: { type: object, additionalProperties: true }

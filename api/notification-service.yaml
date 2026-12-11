@@ -1,0 +1,110 @@
+openapi: 3.1.0
+info:
+  title: notification-service
+  version: 1.0.0
+  description: Уведомления водителей о состоянии парковочных бронирований.
+servers:
+  - url: https://api.parking.example
+tags:
+  - name: internal
+paths:
+  /internal/v1/notifications:
+    post:
+      tags: [internal]
+      summary: Поставить уведомление в очередь отправки
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationRequest' }
+            example:
+              customerId: "driver-77"
+              channel: SMS
+              template: PARKING_BOOKING_CONFIRMED
+              payload:
+                bookingId: "book-501"
+                spaceNumber: "A-017"
+                endsAt: "2026-12-15T12:00:00Z"
+      responses:
+        '202':
+          description: Уведомление принято в очередь
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+              example:
+                id: "notif-901"
+                status: QUEUED
+                channel: SMS
+        '400':
+          description: Некорректный запрос
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Конфликт ключа идемпотентности
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/notifications/{notificationId}:
+    get:
+      tags: [internal]
+      summary: Получить статус уведомления
+      parameters:
+        - in: path
+          name: notificationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Статус уведомления
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notification' }
+        '404':
+          description: Уведомление не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+components:
+  schemas:
+    NotificationRequest:
+      type: object
+      required: [customerId, channel, template, payload]
+      properties:
+        customerId: { type: string }
+        channel: { type: string, enum: [EMAIL, SMS, PUSH] }
+        template: { type: string }
+        payload: { type: object, additionalProperties: true }
+    Notification:
+      type: object
+      required: [id, status, channel]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [QUEUED, SENT, FAILED] }
+        channel: { type: string, enum: [EMAIL, SMS, PUSH] }
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        occurredAt: { type: string, format: date-time }
+        schemaVersion: { type: integer, minimum: 1 }
+        correlationId: { type: string, format: uuid }
+        payload: { type: object, additionalProperties: true }

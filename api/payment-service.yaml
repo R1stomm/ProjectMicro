@@ -1,0 +1,202 @@
+openapi: 3.1.0
+info:
+  title: payment-service
+  version: 1.0.0
+  description: Оплата парковочных бронирований и возвраты.
+servers:
+  - url: https://api.parking.example
+tags:
+  - name: public
+  - name: internal
+paths:
+  /internal/v1/payments:
+    post:
+      tags: [internal]
+      summary: Создать платёж за парковочное бронирование
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePaymentRequest' }
+            example:
+              bookingId: "book-501"
+              amount: 1000
+              currency: RUB
+              returnUrl: "https://app.parking.example/bookings/book-501"
+      responses:
+        '201':
+          description: Платёж создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+              example:
+                id: "pay-801"
+                bookingId: "book-501"
+                status: PENDING
+                amount: 1000
+                currency: RUB
+                paymentUrl: "https://pay.example/checkout/abc"
+        '400':
+          description: Некорректные данные платежа
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Конфликт идемпотентности
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: Платёжный провайдер недоступен
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/payments/{paymentId}:
+    get:
+      tags: [internal]
+      summary: Получить состояние платежа
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Платёж
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '404':
+          description: Платёж не найден
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/webhooks/payment-provider:
+    post:
+      tags: [public]
+      summary: Получить webhook от платёжного провайдера
+      description: Подпись провайдера обязательна; повторные webhook обрабатываются идемпотентно.
+      parameters:
+        - in: header
+          name: X-Provider-Signature
+          required: true
+          schema: { type: string }
+        - in: header
+          name: X-Provider-Event-Id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProviderWebhook' }
+            example:
+              providerPaymentId: "ext-991"
+              paymentId: "pay-801"
+              status: SUCCEEDED
+              amount: 1000
+              currency: RUB
+      responses:
+        '202':
+          description: Webhook принят к обработке
+        '400':
+          description: Некорректный webhook
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401':
+          description: Неверная подпись
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/payments/{paymentId}/refund:
+    post:
+      tags: [internal]
+      summary: Выполнить возврат платежа
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      responses:
+        '202':
+          description: Возврат принят
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '404':
+          description: Платёж не найден
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Возврат невозможен в текущем статусе
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+components:
+  parameters:
+    PaymentId:
+      in: path
+      name: paymentId
+      required: true
+      schema: { type: string }
+  schemas:
+    CreatePaymentRequest:
+      type: object
+      required: [bookingId, amount, currency, returnUrl]
+      properties:
+        bookingId: { type: string }
+        amount: { type: number, exclusiveMinimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        returnUrl: { type: string, format: uri }
+    Payment:
+      type: object
+      required: [id, bookingId, status, amount, currency]
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        status: { type: string, enum: [PENDING, SUCCEEDED, FAILED, REFUNDED] }
+        amount: { type: number }
+        currency: { type: string }
+        paymentUrl: { type: string, format: uri }
+    Refund:
+      type: object
+      required: [id, paymentId, status]
+      properties:
+        id: { type: string }
+        paymentId: { type: string }
+        status: { type: string, enum: [PENDING, COMPLETED, FAILED] }
+    ProviderWebhook:
+      type: object
+      required: [providerPaymentId, paymentId, status, amount, currency]
+      properties:
+        providerPaymentId: { type: string }
+        paymentId: { type: string }
+        status: { type: string, enum: [SUCCEEDED, FAILED] }
+        amount: { type: number }
+        currency: { type: string }
+
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        occurredAt: { type: string, format: date-time }
+        schemaVersion: { type: integer, minimum: 1 }
+        correlationId: { type: string, format: uuid }
+        payload: { type: object, additionalProperties: true }
