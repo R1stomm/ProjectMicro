@@ -2,186 +2,178 @@ openapi: 3.1.0
 info:
   title: access-control-service
   version: 1.0.0
-  description: Разрешения на въезд на парковку и интеграция со шлагбаумом.
-servers:
-  - url: https://api.parking.example
-tags:
-  - name: internal
 paths:
-  /internal/v1/vehicles/{vehiclePlate}/eligibility:
+  /internal/v1/vehicles/{vehicle_plate}/eligibility:
     get:
-      tags: [internal]
-      summary: Проверить допуск автомобиля на парковку
-      description: Используется booking-service до создания бронирования. Проверяет ограничения въезда для указанной парковки.
+      summary: Eligibility
+      operationId: eligibility_internal_v1_vehicles__vehicle_plate__eligibility_get
       parameters:
-        - in: path
-          name: vehiclePlate
-          required: true
-          schema: { type: string, minLength: 4, maxLength: 12 }
-        - in: query
-          name: parkingLotId
-          required: true
-          schema: { type: string }
+      - name: vehicle_plate
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Vehicle Plate
+      - name: parkingLotId
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Parkinglotid
       responses:
         '200':
-          description: Результат проверки допуска
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/VehicleEligibility' }
-              example:
-                vehiclePlate: "A123BC"
-                parkingLotId: "lot-01"
-                eligible: true
-                reason: null
-        '400':
-          description: Некорректный госномер или идентификатор парковки
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '404':
-          description: Данные автомобиля или парковки не найдены
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /internal/v1/access-grants:
     post:
-      tags: [internal]
-      summary: Выдать разрешение на въезд по подтверждённому бронированию
+      summary: Create Grant
+      operationId: create_grant_internal_v1_access_grants_post
       parameters:
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 16, maxLength: 128 }
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/AccessGrantRequest' }
-            example:
-              bookingId: "book-501"
-              vehiclePlate: "A123BC"
-              parkingLotId: "lot-01"
-              validFrom: "2026-12-15T09:50:00Z"
-              validUntil: "2026-12-15T12:10:00Z"
+            schema:
+              $ref: '#/components/schemas/GrantRequest'
       responses:
-        '201':
-          description: Разрешение выдано
+        '200':
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AccessGrant' }
-              example:
-                id: "grant-401"
-                bookingId: "book-501"
-                vehiclePlate: "A123BC"
-                status: ACTIVE
-                validFrom: "2026-12-15T09:50:00Z"
-                validUntil: "2026-12-15T12:10:00Z"
-        '400':
-          description: Некорректный интервал
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '409':
-          description: Разрешение уже существует или конфликтует
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /internal/v1/access-grants/{grantId}:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/v1/access-grants/{grant_id}:
     get:
-      tags: [internal]
-      summary: Получить разрешение на въезд
+      summary: Get Grant
+      operationId: get_grant_internal_v1_access_grants__grant_id__get
       parameters:
-        - $ref: '#/components/parameters/GrantId'
+      - name: grant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Grant Id
       responses:
         '200':
-          description: Разрешение
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AccessGrant' }
-        '404':
-          description: Разрешение не найдено
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /internal/v1/access-grants/{grantId}/revoke:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/v1/access-grants/{grant_id}/revoke:
     post:
-      tags: [internal]
-      summary: Отозвать разрешение на въезд
+      summary: Revoke
+      operationId: revoke_internal_v1_access_grants__grant_id__revoke_post
       parameters:
-        - $ref: '#/components/parameters/GrantId'
-        - in: header
-          name: X-Correlation-Id
-          required: true
-          schema: { type: string, format: uuid }
+      - name: grant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Grant Id
+      - name: X-Correlation-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          title: X-Correlation-Id
       responses:
         '200':
-          description: Разрешение отозвано
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AccessGrant' }
-        '404':
-          description: Разрешение не найдено
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '409':
-          description: Нельзя отозвать разрешение в текущем статусе
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
-  parameters:
-    GrantId:
-      in: path
-      name: grantId
-      required: true
-      schema: { type: string }
   schemas:
-    VehicleEligibility:
-      type: object
-      required: [vehiclePlate, parkingLotId, eligible]
+    GrantRequest:
       properties:
-        vehiclePlate: { type: string }
-        parkingLotId: { type: string }
-        eligible: { type: boolean }
-        reason: { type: string, nullable: true }
-    AccessGrantRequest:
+        bookingId:
+          type: string
+          title: Bookingid
+        vehiclePlate:
+          type: string
+          title: Vehicleplate
+        parkingLotId:
+          type: string
+          title: Parkinglotid
+        validFrom:
+          type: string
+          title: Validfrom
+        validUntil:
+          type: string
+          title: Validuntil
       type: object
-      required: [bookingId, vehiclePlate, parkingLotId, validFrom, validUntil]
+      required:
+      - bookingId
+      - vehiclePlate
+      - parkingLotId
+      - validFrom
+      - validUntil
+      title: GrantRequest
+    HTTPValidationError:
       properties:
-        bookingId: { type: string }
-        vehiclePlate: { type: string }
-        parkingLotId: { type: string }
-        validFrom: { type: string, format: date-time }
-        validUntil: { type: string, format: date-time }
-    AccessGrant:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
       type: object
-      required: [id, bookingId, vehiclePlate, status, validFrom, validUntil]
+      title: HTTPValidationError
+    ValidationError:
       properties:
-        id: { type: string }
-        bookingId: { type: string }
-        vehiclePlate: { type: string }
-        status: { type: string, enum: [ACTIVE, REVOKED, EXPIRED] }
-        validFrom: { type: string, format: date-time }
-        validUntil: { type: string, format: date-time }
-
-    Problem:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
       type: object
-      required: [type, title, status]
-      properties:
-        type: { type: string, format: uri }
-        title: { type: string }
-        status: { type: integer, minimum: 400, maximum: 599 }
-        detail: { type: string }
-        instance: { type: string }
-        traceId: { type: string }
-    EventEnvelope:
-      type: object
-      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
-      properties:
-        eventId: { type: string, format: uuid }
-        eventType: { type: string }
-        occurredAt: { type: string, format: date-time }
-        schemaVersion: { type: integer, minimum: 1 }
-        correlationId: { type: string, format: uuid }
-        payload: { type: object, additionalProperties: true }
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError

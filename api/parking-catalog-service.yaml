@@ -2,176 +2,177 @@ openapi: 3.1.0
 info:
   title: parking-catalog-service
   version: 1.0.0
-  description: Каталог парковок, зон, парковочных мест и тарифов.
-servers:
-  - url: https://api.parking.example
-tags:
-  - name: public
-  - name: internal
 paths:
   /api/v1/parking-lots:
     get:
-      tags: [public]
-      summary: Получить список парковок
+      summary: Parking Lots
+      operationId: parking_lots_api_v1_parking_lots_get
       parameters:
-        - in: query
-          name: page
-          schema: { type: integer, minimum: 1, default: 1 }
-        - in: query
-          name: size
-          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-        - in: query
-          name: city
-          schema: { type: string }
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
+      - name: city
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: City
       responses:
         '200':
-          description: Страница парковок
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ParkingLot' } }
-                  page: { type: integer }
-                  size: { type: integer }
-                  total: { type: integer }
-              example:
-                items: [{ id: "lot-01", name: "Центральная парковка", address: "ул. Центральная, 10", totalSpaces: 120 }]
-                page: 1
-                size: 20
-                total: 1
-        '400':
-          description: Некорректные параметры
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /api/v1/parking-lots/{parkingLotId}/spaces:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/parking-lots/{parking_lot_id}/spaces:
     get:
-      tags: [public]
-      summary: Получить парковочные места выбранной парковки
+      summary: Spaces
+      operationId: spaces_api_v1_parking_lots__parking_lot_id__spaces_get
       parameters:
-        - in: path
-          name: parkingLotId
-          required: true
-          schema: { type: string }
-        - in: query
-          name: page
-          schema: { type: integer, minimum: 1, default: 1 }
-        - in: query
-          name: size
-          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-        - in: query
-          name: type
-          schema: { type: string, enum: [STANDARD, ACCESSIBLE, EV_CHARGING] }
+      - name: parking_lot_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Parking Lot Id
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Size
+      - name: type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Type
       responses:
         '200':
-          description: Страница парковочных мест
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ParkingSpace' } }
-                  page: { type: integer }
-                  size: { type: integer }
-                  total: { type: integer }
-              example:
-                items: [{ id: "space-A-017", zoneId: "zone-A", number: "A-017", type: STANDARD, hourlyPrice: 500, currency: RUB, active: true }]
-                page: 1
-                size: 20
-                total: 1
-        '404':
-          description: Парковка не найдена
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /api/v1/spaces/{spaceId}:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/spaces/{space_id}:
     get:
-      tags: [public]
-      summary: Получить информацию о парковочном месте
+      summary: Get Space
+      operationId: get_space_api_v1_spaces__space_id__get
       parameters:
-        - $ref: '#/components/parameters/SpaceId'
+      - name: space_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Space Id
       responses:
         '200':
-          description: Парковочное место
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ParkingSpace' }
-        '404':
-          description: Место не найдено
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-  /internal/v1/spaces/{spaceId}:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /internal/v1/spaces/{space_id}:
     get:
-      tags: [internal]
-      summary: Получить место и тариф для проверки бронирования
+      summary: Internal Space
+      operationId: internal_space_internal_v1_spaces__space_id__get
       parameters:
-        - $ref: '#/components/parameters/SpaceId'
+      - name: space_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Space Id
       responses:
         '200':
-          description: Данные места
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ParkingSpace' }
-              example:
-                id: "space-A-017"
-                zoneId: "zone-A"
-                number: "A-017"
-                type: STANDARD
-                hourlyPrice: 500
-                currency: RUB
-                active: true
-        '404':
-          description: Место не найдено
+              schema: {}
+        '422':
+          description: Validation Error
           content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
-  parameters:
-    SpaceId:
-      in: path
-      name: spaceId
-      required: true
-      schema: { type: string }
   schemas:
-    ParkingLot:
-      type: object
-      required: [id, name, address, totalSpaces]
+    HTTPValidationError:
       properties:
-        id: { type: string }
-        name: { type: string }
-        address: { type: string }
-        totalSpaces: { type: integer, minimum: 0 }
-    ParkingSpace:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
       type: object
-      required: [id, zoneId, number, type, hourlyPrice, currency, active]
+      title: HTTPValidationError
+    ValidationError:
       properties:
-        id: { type: string }
-        zoneId: { type: string }
-        number: { type: string }
-        type: { type: string, enum: [STANDARD, ACCESSIBLE, EV_CHARGING] }
-        hourlyPrice: { type: number, minimum: 0 }
-        currency: { type: string, minLength: 3, maxLength: 3 }
-        active: { type: boolean }
-
-    Problem:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
       type: object
-      required: [type, title, status]
-      properties:
-        type: { type: string, format: uri }
-        title: { type: string }
-        status: { type: integer, minimum: 400, maximum: 599 }
-        detail: { type: string }
-        instance: { type: string }
-        traceId: { type: string }
-    EventEnvelope:
-      type: object
-      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
-      properties:
-        eventId: { type: string, format: uuid }
-        eventType: { type: string }
-        occurredAt: { type: string, format: date-time }
-        schemaVersion: { type: integer, minimum: 1 }
-        correlationId: { type: string, format: uuid }
-        payload: { type: object, additionalProperties: true }
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
