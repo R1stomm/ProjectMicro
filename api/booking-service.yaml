@@ -1,315 +1,251 @@
 openapi: 3.1.0
 info:
   title: booking-service
-  version: 1.1.0
+  version: 1.0.0
+  description: Бронирование парковочных мест и управление интервалами.
+servers:
+  - url: https://api.parking.example
+tags:
+  - name: public
+  - name: internal
 paths:
   /api/v1/bookings:
     post:
-      summary: Create Booking
-      operationId: create_booking_api_v1_bookings_post
+      tags: [public]
+      summary: Забронировать парковочное место и удерживать его 10 минут
       parameters:
-      - name: Idempotency-Key
-        in: header
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
+      requestBody:
         required: true
-        schema:
-          type: string
-          minLength: 16
-          maxLength: 128
-          title: Idempotency-Key
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookingRequest' }
+            example:
+              spaceId: "space-A-017"
+              vehiclePlate: "A123BC"
+              startsAt: "2026-12-15T10:00:00Z"
+              endsAt: "2026-12-15T12:00:00Z"
+      responses:
+        '201':
+          description: Бронирование создано и ожидает оплаты
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+              example:
+                id: "book-501"
+                spaceId: "space-A-017"
+                status: PENDING_PAYMENT
+                amount: 1000
+                currency: RUB
+                expiresAt: "2026-12-11T12:10:00Z"
+                paymentUrl: "https://pay.example/checkout/abc"
+        '400':
+          description: Некорректный интервал
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Место занято на выбранный интервал или конфликт идемпотентности
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503':
+          description: Каталог или платёжный сервис временно недоступен
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      tags: [public]
+      summary: Получить бронирования текущего водителя
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED] }
+      responses:
+        '200':
+          description: Страница бронирований
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Booking' } }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer }
+              example:
+                items: [{ id: "book-501", spaceId: "space-A-017", status: CONFIRMED, amount: 1000, currency: RUB }]
+                page: 1
+                size: 20
+                total: 1
+        '400':
+          description: Некорректная пагинация
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}:
+    get:
+      tags: [public]
+      summary: Получить бронирование
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: Бронирование
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронирование не найдено
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}/extend:
+    post:
+      tags: [public]
+      summary: Продлить время бронирования
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BookingRequest'
+              type: object
+              required: [newEndsAt]
+              properties:
+                newEndsAt: { type: string, format: date-time }
+            example:
+              newEndsAt: "2026-12-15T13:00:00Z"
       responses:
         '200':
-          description: Successful Response
+          description: Бронирование продлено
           content:
             application/json:
-              schema: {}
-        '422':
-          description: Validation Error
+              schema: { $ref: '#/components/schemas/Booking' }
+        '409':
+          description: Следующий интервал занят или бронь нельзя продлить
           content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-    get:
-      summary: List Bookings
-      operationId: list_bookings_api_v1_bookings_get
-      parameters:
-      - name: userId
-        in: query
-        required: false
-        schema:
-          type: string
-          default: driver-demo
-          title: Userid
-      - name: page
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 1
-          default: 1
-          title: Page
-      - name: size
-        in: query
-        required: false
-        schema:
-          type: integer
-          maximum: 100
-          minimum: 1
-          default: 20
-          title: Size
-      - name: status
-        in: query
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Status
-      responses:
-        '200':
-          description: Successful Response
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          description: Бронирование не найдено
           content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/bookings/{booking_id}:
-    get:
-      summary: Get Booking
-      operationId: get_booking_api_v1_bookings__booking_id__get
-      parameters:
-      - name: booking_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Booking Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/bookings/{booking_id}/extend:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /api/v1/bookings/{bookingId}/cancel:
     post:
-      summary: Extend Booking
-      operationId: extend_booking_api_v1_bookings__booking_id__extend_post
+      tags: [public]
+      summary: Отменить бронирование
       parameters:
-      - name: booking_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Booking Id
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          minLength: 16
-          maxLength: 128
-          title: Idempotency-Key
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ExtendRequest'
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
       responses:
         '200':
-          description: Successful Response
+          description: Бронирование отменено
           content:
             application/json:
-              schema: {}
-        '422':
-          description: Validation Error
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронирование не найдено
           content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/bookings/{booking_id}/cancel:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Текущий статус не допускает отмену
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /internal/v1/bookings/{bookingId}/confirm:
     post:
-      summary: Cancel Booking
-      operationId: cancel_booking_api_v1_bookings__booking_id__cancel_post
+      tags: [internal]
+      summary: Подтвердить бронь после успешной оплаты
       parameters:
-      - name: booking_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Booking Id
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          minLength: 16
-          maxLength: 128
-          title: Idempotency-Key
+        - $ref: '#/components/parameters/BookingId'
+        - in: header
+          name: X-Correlation-Id
+          required: true
+          schema: { type: string, format: uuid }
       responses:
         '200':
-          description: Successful Response
+          description: Бронь подтверждена
           content:
             application/json:
-              schema: {}
-        '422':
-          description: Validation Error
+              schema: { $ref: '#/components/schemas/Booking' }
+        '404':
+          description: Бронь не найдена
           content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /internal/v1/bookings/{booking_id}/confirm:
-    post:
-      summary: Confirm Booking
-      operationId: confirm_booking_internal_v1_bookings__booking_id__confirm_post
-      parameters:
-      - name: booking_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Booking Id
-      - name: X-Correlation-Id
-        in: header
-        required: true
-        schema:
-          type: string
-          title: X-Correlation-Id
-      responses:
-        '200':
-          description: Successful Response
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Бронь истекла или отменена
           content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-  /internal/v1/bookings/expire-due:
-    post:
-      summary: Expire Due Endpoint
-      operationId: expire_due_endpoint_internal_v1_bookings_expire_due_post
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-  /internal/v1/bookings/{booking_id}/expire:
-    post:
-      summary: Force Expire Booking
-      operationId: force_expire_booking_internal_v1_bookings__booking_id__expire_post
-      parameters:
-      - name: booking_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Booking Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 components:
+  parameters:
+    BookingId:
+      in: path
+      name: bookingId
+      required: true
+      schema: { type: string }
   schemas:
-    BookingRequest:
-      properties:
-        userId:
-          type: string
-          title: Userid
-          default: driver-demo
-        spaceId:
-          type: string
-          title: Spaceid
-        parkingLotId:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Parkinglotid
-        vehiclePlate:
-          type: string
-          maxLength: 12
-          minLength: 4
-          title: Vehicleplate
-        startsAt:
-          type: string
-          title: Startsat
-        endsAt:
-          type: string
-          title: Endsat
+    CreateBookingRequest:
       type: object
-      required:
-      - spaceId
-      - vehiclePlate
-      - startsAt
-      - endsAt
-      title: BookingRequest
-    ExtendRequest:
+      required: [spaceId, vehiclePlate, startsAt, endsAt]
       properties:
-        newEndsAt:
-          type: string
-          title: Newendsat
+        spaceId: { type: string }
+        vehiclePlate: { type: string, minLength: 4, maxLength: 12 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    Booking:
       type: object
-      required:
-      - newEndsAt
-      title: ExtendRequest
-    HTTPValidationError:
+      required: [id, spaceId, status, amount, currency]
       properties:
-        detail:
-          items:
-            $ref: '#/components/schemas/ValidationError'
-          type: array
-          title: Detail
+        id: { type: string }
+        spaceId: { type: string }
+        vehiclePlate: { type: string }
+        status: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED] }
+        amount: { type: number, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        paymentUrl: { type: string, format: uri }
+
+    Problem:
       type: object
-      title: HTTPValidationError
-    ValidationError:
+      required: [type, title, status]
       properties:
-        loc:
-          items:
-            anyOf:
-            - type: string
-            - type: integer
-          type: array
-          title: Location
-        msg:
-          type: string
-          title: Message
-        type:
-          type: string
-          title: Error Type
-        input:
-          title: Input
-        ctx:
-          type: object
-          title: Context
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+    EventEnvelope:
       type: object
-      required:
-      - loc
-      - msg
-      - type
-      title: ValidationError
+      required: [eventId, eventType, occurredAt, schemaVersion, correlationId, payload]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        occurredAt: { type: string, format: date-time }
+        schemaVersion: { type: integer, minimum: 1 }
+        correlationId: { type: string, format: uuid }
+        payload: { type: object, additionalProperties: true }

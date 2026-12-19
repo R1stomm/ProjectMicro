@@ -1,0 +1,9 @@
+services:
+  parking-platform:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - parking-data:/app/data
+volumes:
+  parking-data:

@@ -1,0 +1,77 @@
+{
+  "info": {
+    "name": "Parking microservices — Lab 4",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "List parking lots",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/parking-lots"
+      }
+    },
+    {
+      "name": "Create booking",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"spaceId\": \"space-101\",\n  \"vehiclePlate\": \"A123BC\",\n  \"startsAt\": \"2030-01-01T10:00:00Z\",\n  \"endsAt\": \"2030-01-01T12:00:00Z\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/bookings"
+      }
+    },
+    {
+      "name": "Payment webhook — success",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"providerPaymentId\": \"mock-pay-REPLACE\", \"paymentId\": \"REPLACE_WITH_PAYMENT_ID\", \"status\": \"SUCCEEDED\", \"amount\": 300, \"currency\": \"RUB\"}"
+        },
+        "url": "{{baseUrl}}/api/v1/webhooks/payment-provider"
+      }
+    },
+    {
+      "name": "Payment webhook — failure",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"providerPaymentId\": \"mock-pay-REPLACE\", \"paymentId\": \"REPLACE_WITH_PAYMENT_ID\", \"status\": \"FAILED\", \"amount\": 300, \"currency\": \"RUB\"}"
+        },
+        "url": "{{baseUrl}}/api/v1/webhooks/payment-provider"
+      }
+    }
+  ]
+}

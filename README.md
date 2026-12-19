@@ -1,209 +1,119 @@
-# Лабораторная работа №3
-## Декомпозиция и проектирование микросервисной системы
+# Лабораторная работа №4 — Реализация микросервисов
+## Тема: система бронирования парковочных мест
 
-**Тема:** микросервисная система бронирования парковочных мест.
+### 1. Цель
+Реализовать спроектированную в лабораторной №3 систему и показать синхронные и асинхронные взаимодействия, идемпотентность, единые ошибки и компенсацию при сбоях.
 
-## 1. Анализ предметной области
+### 2. Выбор стека
+- Python 3.11+ и FastAPI — HTTP API и автоматическая OpenAPI-документация.
+- SQLite — отдельная БД каждого бизнес-сервиса для учебного стенда.
+- HTTPX ASGI transport — синхронные внутренние HTTP-вызовы между приложениями без необходимости поднимать отдельные серверы.
+- InMemoryBroker — асинхронный мок Kafka с очередью событий.
+- Pytest + HTTPX — unit/integration-проверки.
+- Docker Compose — воспроизводимый локальный запуск.
 
-Система предназначена для водителей, которым необходимо находить парковки и свободные места, выбирать интервал, создавать бронь, оплачивать её, продлевать или отменять. После создания бронь получает статус `PENDING_PAYMENT`, а место удерживается на 10 минут. При успешной оплате бронь подтверждается, создаётся разрешение на въезд и сохраняется уведомление. При отказе оплаты бронь отменяется. По истечении удержания бронь получает статус `EXPIRED`; если успешная оплата поступает после истечения или отмены, выполняется возврат.
+### 3. Реализованные сервисы
+1. `parking-catalog-service` — список парковок и места, тариф и доступность.
+2. `booking-service` — создание брони, проверка пересечений, идемпотентность, статусы.
+3. `payment-service` — создание платежа, обработка webhook, возврат.
+4. `access-control-service` — проверка допуска, выдача и отзыв разрешений.
+5. `notification-service` — запись отправленных уведомлений (мок канала доставки).
 
-### 1.1. Акторы и внешние системы
+Каждый сервис имеет собственный файл БД: `data/catalog.sqlite3`, `data/booking.sqlite3`, `data/payment.sqlite3`, `data/access.sqlite3`, `data/notification.sqlite3`.
 
-| Актор / система | Роль |
-|---|---|
-| Водитель | Просматривает парковки и места, создаёт, оплачивает, продлевает и отменяет бронь |
-| Администратор / оператор | Администрирование парковочной инфраструктуры — целевая роль, интерфейс не входит в учебный стенд |
-| Платёжный провайдер | В учебной реализации имитируется mock-платежом и входящим webhook |
-| Провайдер уведомлений | Заменён сохранением уведомления в SQLite; реальная отправка email/SMS/push не выполняется |
-| API Gateway | Единственная внешняя точка входа для клиентских запросов |
+### 4. Реализованные взаимодействия
+**Синхронные HTTP-вызовы:**
+- Gateway → catalog: `GET /api/v1/parking-lots`.
+- Gateway → booking: `POST /api/v1/bookings`.
+- booking → catalog: `GET /internal/v1/spaces/{spaceId}`.
+- booking → access-control: `GET /internal/v1/vehicles/{vehiclePlate}/eligibility`.
+- booking → payment: `POST /internal/v1/payments`.
 
-Аутентификация Keycloak/OIDC не реализована в учебной программе.
+**Асинхронные события через InMemoryBroker:**
+- `payment.completed` и `payment.failed` → booking.
+- `booking.confirmed` → access-control и notification.
+- `booking.cancelled` → access-control и notification.
+- `booking.created` → notification.
+- `access.granted` и `access.revoked` → notification.
 
-### 1.2. Пользовательские сценарии
+### 5. Идемпотентность и ошибки
+- `POST /api/v1/bookings` требует `Idempotency-Key`; повтор с тем же ключом возвращает сохранённый результат.
+- `POST /internal/v1/payments` требует `Idempotency-Key`.
+- Повторный webhook не дублирует переход платежа.
+- Ошибки валидации и отсутствующих сущностей возвращаются как `application/problem+json`.
 
-1. Водитель просматривает список парковок и места выбранной парковки.
-2. Водитель выбирает место, автомобиль и интервал парковки.
-3. Система проверяет доступность места, допуск автомобиля и отсутствие пересекающихся бронирований.
-4. Система создаёт бронь `PENDING_PAYMENT`, рассчитывает стоимость и удерживает место на 10 минут.
-5. После webhook `SUCCEEDED` бронь становится `CONFIRMED`, выдаётся разрешение на въезд и создаётся уведомление.
-6. При webhook `FAILED` бронь становится `CANCELLED`, выполняются компенсирующие действия.
-7. Водитель может продлить подтверждённую бронь, если новый интервал не пересекается с другой бронью.
-8. Водитель может отменить бронь.
-9. Если оплата не поступила за 10 минут, бронь становится `EXPIRED`; поздняя успешная оплата компенсируется возвратом.
+### 6. Сага и компенсация
+Успешный сценарий: создание брони `PENDING_PAYMENT` → создание платежа → webhook `SUCCEEDED` → `payment.completed` → `CONFIRMED` → выдача разрешения на въезд и уведомление.
 
-### 1.3. Доменные события
+Сбой: webhook `FAILED` → `payment.failed` → бронь `CANCELLED` → `booking.cancelled` → отзыв разрешения (если уже выдано) и уведомление. Это компенсирующее действие освобождает бизнес-резервирование места.
 
-| Событие | Издатель | Обработчики в учебной реализации |
-|---|---|---|
-| `booking.created` | Booking | Notification |
-| `booking.confirmed` | Booking | Access Control, Notification |
-| `booking.extended` | Booking | Notification |
-| `booking.cancelled` | Booking | Access Control, Payment, Notification |
-| `booking.expired` | Booking | Access Control, Payment, Notification |
-| `payment.completed` | Payment | Booking, Notification |
-| `payment.failed` | Payment | Booking, Notification |
-| `payment.refunded` | Payment | Notification |
-| `access.granted` | Access Control | Notification |
-| `access.revoked` | Access Control | Notification |
+### 7. Что работает через моки
+- InMemoryBroker заменяет Kafka.
+- Платёжный провайдер заменён тестовым webhook.
+- Отправка email/SMS/push заменена записью уведомления в SQLite.
+- SQLite используется вместо PostgreSQL/MongoDB/Redis из проектной архитектуры.
+- Сервисы оформлены как отдельные FastAPI-приложения, но для простоты лабораторного запуска собраны в одном процессе за Gateway; внутренние HTTP-контракты сохраняются.
 
-События передаются через `InMemoryBroker` — асинхронную очередь и подписчиков в одном процессе. Kafka, постоянное хранение сообщений, DLQ и Transactional Outbox в этой версии не реализованы.
-
-### 1.4. Ограниченные контексты и глоссарий
-
-| Контекст | Сущности и ответственность | Основные термины |
-|---|---|---|
-| Parking Catalog | Парковка, место, тариф; хранит доступность и цену места | **Парковка** — территория с местами; **Место** — позиция для автомобиля; **Тариф** — цена за час |
-| Booking | Бронирование, интервал, статус, удержание, ключи идемпотентности | `PENDING_PAYMENT` — ожидание оплаты; `CONFIRMED` — подтверждена; `CANCELLED` — отменена; `EXPIRED` — удержание истекло |
-| Payment | Платёж, внешний идентификатор, статус и возврат | **Webhook** — уведомление о результате оплаты; `REFUNDED` — средства возвращены |
-| Access Control | Допуск автомобиля, разрешение на въезд, статус разрешения | **Eligibility** — проверка допуска; **Grant** — разрешение на въезд; `REVOKED` — отозвано |
-| Notification | Уведомление, канал, шаблон, payload, статус | Уведомление сохраняется в БД; внешняя доставка в учебной версии не выполняется |
-
-Каждый сервис владеет своей моделью и отдельной SQLite-базой. Прямой доступ одного сервиса к таблицам другого не используется.
-
-## 2. Список и описание сервисов
-
-В системе пять бизнес-сервисов. API Gateway — инфраструктурный компонент и в число бизнес-сервисов не входит.
-
-### 2.1. `parking-catalog-service`
-- **Ответственность:** список парковок, список мест и получение карточки места/тарифа.
-- **Данные:** парковочные места и тарифы; `data/catalog.sqlite3`.
-- **HTTP API:** `GET /api/v1/parking-lots`, `GET /api/v1/parking-lots/{parking_lot_id}/spaces`, `GET /api/v1/spaces/{space_id}`, внутренний `GET /internal/v1/spaces/{space_id}`.
-- **Взаимодействия:** вызывается Gateway и Booking; события каталога в текущей реализации не публикуются.
-
-### 2.2. `booking-service`
-- **Ответственность:** создание, чтение, продление, отмена и истечение бронирований; проверка пересечений интервалов; удержание на 10 минут.
-- **Данные:** бронирования и ключи идемпотентности; `data/booking.sqlite3`.
-- **HTTP API:** `POST/GET /api/v1/bookings`, `GET /api/v1/bookings/{booking_id}`, `POST /api/v1/bookings/{booking_id}/extend`, `POST /api/v1/bookings/{booking_id}/cancel`; внутренние `POST /internal/v1/bookings/{booking_id}/confirm`, `POST /internal/v1/bookings/expire-due`, `POST /internal/v1/bookings/{booking_id}/expire`.
-- **Синхронные зависимости:** Catalog (место/тариф), Access Control (допуск), Payment (создание платежа).
-- **События:** публикует `booking.created`, `booking.confirmed`, `booking.extended`, `booking.cancelled`, `booking.expired`; обрабатывает `payment.completed` и `payment.failed`.
-
-### 2.3. `payment-service`
-- **Ответственность:** создание mock-платежа, обработка webhook, проверка суммы/валюты/идентификатора провайдера, возврат средств.
-- **Данные:** платежи и статусы; `data/payment.sqlite3`.
-- **HTTP API:** внутренние `POST /internal/v1/payments`, `GET /internal/v1/payments/{payment_id}`, `POST /internal/v1/payments/{payment_id}/refund`; webhook `POST /api/v1/webhooks/payment-provider`.
-- **События:** публикует `payment.completed`, `payment.failed`, `payment.refunded`; обрабатывает `booking.cancelled` и `booking.expired` для возврата уже успешного платежа.
-- **Ограничение:** криптографическая проверка подписи webhook и реальный платёжный провайдер не реализованы.
-
-### 2.4. `access-control-service`
-- **Ответственность:** проверка допуска автомобиля, создание, получение и отзыв разрешения на въезд.
-- **Данные:** разрешения на въезд; `data/access.sqlite3`.
-- **HTTP API:** `GET /internal/v1/vehicles/{vehicle_plate}/eligibility`, `POST /internal/v1/access-grants`, `GET /internal/v1/access-grants/{grant_id}`, `POST /internal/v1/access-grants/{grant_id}/revoke`.
-- **События:** публикует `access.granted`, `access.revoked`; обрабатывает `booking.confirmed`, `booking.cancelled`, `booking.expired`.
-- **Ограничение:** интеграция с физическим шлагбаумом/ANPR не реализована; проверка допуска демонстрационная.
-
-### 2.5. `notification-service`
-- **Ответственность:** формирование и хранение уведомлений по событиям бронирования, оплаты и доступа.
-- **Данные:** уведомления; `data/notification.sqlite3`.
-- **HTTP API:** внутренние `POST /internal/v1/notifications`, `GET /internal/v1/notifications/{notification_id}`.
-- **События:** подписан на события Booking, Payment и Access Control.
-- **Ограничение:** внешняя отправка email/SMS/push заменена записью уведомления в SQLite.
-
-## 3. Выбор технологий и профиль реализации
-
-| Компонент | Назначение | Фактическая реализация ЛР №4 |
-|---|---|---|
-| Python + FastAPI | HTTP API и отдельные сервисные приложения | Реализовано |
-| SQLite | Отдельное хранилище каждого сервиса | 5 отдельных файлов SQLite |
-| HTTPX ASGI Transport | Синхронные межсервисные REST-вызовы | Реализовано внутри одного процесса |
-| `InMemoryBroker` | Асинхронные события и подписчики | Реализовано; заменяет Kafka в учебном стенде |
-| API Gateway | Единая внешняя точка входа | Минимальный FastAPI Gateway; Kong не развёрнут |
-| Pytest + HTTPX | Unit- и интеграционные тесты | Реализовано |
-| Docker Compose | Воспроизводимый запуск | Конфигурация предоставлена |
-| Платёжный провайдер | Приём оплаты | Mock URL и тестовый webhook |
-| Email/SMS/Push | Доставка уведомлений | Mock: запись уведомления в SQLite |
-
-PostgreSQL, MongoDB, Redis, Apache Kafka, Kong, Keycloak и MinIO рассматривались как возможные production-компоненты, но не входят в фактическую учебную реализацию. Учебный формат использует SQLite, in-memory брокер и упрощённый Gateway.
-
-## 4. Схема взаимодействий
-
-### 4.1. Синхронные взаимодействия
-
-| № | Инициатор → получатель | Тип | Операция | Назначение |
-|---:|---|---|---|---|
-| 1 | Клиент → Gateway → Catalog | REST | `GET /api/v1/parking-lots` | Просмотр парковок |
-| 2 | Клиент → Gateway → Booking | REST | `POST /api/v1/bookings` | Создание брони |
-| 3 | Booking → Catalog | REST | `GET /internal/v1/spaces/{space_id}` | Проверка места и получение тарифа |
-| 4 | Booking → Access Control | REST | `GET /internal/v1/vehicles/{vehicle_plate}/eligibility` | Проверка допуска автомобиля |
-| 5 | Booking → Payment | REST | `POST /internal/v1/payments` | Создание платежа |
-| 6 | Gateway → Booking | REST | GET/POST bookings, extend, cancel | Клиентские операции с бронью |
-
-### 4.2. Асинхронные взаимодействия
-
-| Событие | Издатель | Подписчик | Результат |
-|---|---|---|---|
-| `payment.completed` | Payment | Booking, Notification | Подтверждение брони или компенсационный возврат при поздней оплате; уведомление |
-| `payment.failed` | Payment | Booking, Notification | Отмена брони; уведомление |
-| `booking.confirmed` | Booking | Access Control, Notification | Выдача разрешения и уведомление |
-| `booking.cancelled` | Booking | Access Control, Payment, Notification | Отзыв разрешения, возврат при успешной оплате, уведомление |
-| `booking.expired` | Booking | Access Control, Payment, Notification | Отзыв разрешения, возврат при успешной оплате, уведомление |
-| `booking.created`, `booking.extended` | Booking | Notification | Уведомление |
-| `payment.refunded`, `access.granted`, `access.revoked` | Payment / Access Control | Notification | Уведомление о результате |
-
-### 4.3. Сквозной сценарий: успешное бронирование
-
-1. Клиент получает список парковок/мест через Gateway.
-2. Клиент отправляет `POST /api/v1/bookings` с заголовком `Idempotency-Key`.
-3. Booking синхронно запрашивает Catalog о месте и тарифе.
-4. Booking синхронно запрашивает Access Control о допуске автомобиля.
-5. Booking проверяет даты и пересечения, создаёт `PENDING_PAYMENT`, сохраняет `expiresAt` через 10 минут.
-6. Booking вызывает Payment и получает `paymentId` и mock `paymentUrl`.
-7. Тестовый webhook `SUCCEEDED` поступает в Payment; Payment публикует `payment.completed`.
-8. Booking переводит бронь в `CONFIRMED` и публикует `booking.confirmed`.
-9. Access Control создаёт разрешение; Notification сохраняет уведомление.
-
-### 4.4. Сценарий сбоя и компенсации
-
-**Отказ оплаты:** webhook `FAILED` → `payment.failed` → Booking переводит бронь в `CANCELLED` → `booking.cancelled` → Access Control отзывает разрешение, если оно уже было создано → Payment проверяет необходимость возврата → Notification сохраняет уведомление.
-
-**Истечение удержания:** фоновая задача Gateway каждые 2 секунды запускает проверку просроченных броней. Booking переводит просроченную `PENDING_PAYMENT` в `EXPIRED` и публикует `booking.expired`. Если успешный webhook приходит после истечения/отмены, Booking не подтверждает бронь, а инициирует возврат через Payment.
-
-Для демонстрации Postman предусмотрен учебный endpoint `POST /api/v1/demo/bookings/{booking_id}/expire`, который принудительно запускает истечение без ожидания 10 минут. Это демонстрационный endpoint, а не пользовательская операция.
-
-## 5. Контракты API и события
-
-В `api/` находятся OpenAPI 3.1 спецификации, сформированные по фактическим FastAPI-приложениям из ЛР №4. `api/api-gateway.yaml` описывает внешний контракт Gateway. Остальные пять YAML-файлов описывают API соответствующих сервисов, включая внутренние операции. Имена параметров и схемы соответствуют коду (например, `booking_id`, `space_id`).
-
-Для повторяемых операций Booking и Payment используется `Idempotency-Key`. Для отмены и продления Booking повторный запрос с тем же ключом возвращает сохранённый результат. Повторный webhook не дублирует уже завершённый переход платежа. Ошибки возвращаются в формате `application/problem+json`.
-
-События имеют конверт: `eventId`, `eventType`, `occurredAt`, `correlationId`, `schemaVersion`, `payload`. Фактические типы событий и подписчики перечислены в разделе 1.3. Брокер хранит историю только в памяти процесса; гарантии Kafka/Outbox/DLQ не заявляются.
-
-## 6. Нефункциональные требования и ограничения
-
-- Клиентский трафик проходит через Gateway; внутренние сервисные приложения не публикуются как отдельные внешние адреса.
-- У каждого бизнес-сервиса отдельный SQLite-файл.
-- Временные отметки бронирования должны содержать часовой пояс; окончание интервала должно быть позже начала.
-- Пересекающиеся бронирования одного места со статусами `PENDING_PAYMENT` и `CONFIRMED` запрещены.
-- Ключи идемпотентности обязательны для создания, отмены и продления брони, а также создания платежа.
-- HTTP-логи включают метод, путь, статус и длительность; необработанные исключения логируются.
-- Учебный стенд не обеспечивает production-уровень отказоустойчивости, аутентификации, подписи webhook и персистентности сообщений.
-
-## 7. Проверка и запуск спецификаций
-
-Проверить YAML можно командой:
-
+### 8. Запуск
+#### Вариант A — локально
 ```bash
-python -m pip install pyyaml
-python -c "import yaml, pathlib; [yaml.safe_load(p.read_text(encoding='utf-8')) for p in pathlib.Path('api').glob('*.yaml')]; print('Все YAML-файлы корректны')"
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/macOS:
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:gateway --reload
 ```
+Открыть Swagger UI: http://127.0.0.1:8000/docs
 
-Для просмотра OpenAPI можно использовать Swagger Editor или Swagger UI запущенного Gateway: `http://127.0.0.1:8000/docs`.
+#### Вариант B — Docker Compose
+```bash
+docker compose up --build
+```
+Открыть http://127.0.0.1:8000/docs
 
-## 8. Структура проекта
+### 9. Тестирование
+```bash
+pytest -q
+```
+Набор включает unit- и интеграционные тесты: расчёт стоимости, пересечение интервалов, Gateway, успешную бронь, компенсацию при отказе оплаты, идемпотентность, повторный webhook, скрытие внутренних API и Problem Details. На момент подготовки архива: **12 тестов пройдены**.
 
+### 10. Структура
 ```text
-lab3_parking/
-├── README.md
-├── api/
-│   ├── api-gateway.yaml
-│   ├── parking-catalog-service.yaml
-│   ├── booking-service.yaml
-│   ├── payment-service.yaml
-│   ├── access-control-service.yaml
-│   └── notification-service.yaml
-└── docs/
-    ├── architecture.drawio
-    ├── architecture.png
-    ├── sequence-success.png
-    └── sequence-failure.png
+lab4_parking/
+├── main.py
+├── services/
+│   ├── core.py
+│   ├── runtime.py
+│   ├── catalog.py
+│   ├── booking.py
+│   ├── payment.py
+│   ├── access.py
+│   └── notification.py
+├── tests/
+├── mocks/
+├── postman/
+├── docs/
+├── requirements.txt
+├── Dockerfile
+└── docker-compose.yml
 ```
 
+### 11. Результаты тестирования\nКоманда `pytest -q` завершилась успешно: **12 passed**. YAML OpenAPI и Postman JSON дополнительно проверены на корректность разбора.\n\n## 12. Связь с лабораторной №3
+Сохранены пять ограниченных контекстов и имена сервисов, предметная область, сценарий бронирования, проверка допуска автомобиля, платёжный webhook и события Kafka из проекта лабораторной №3. Исходные OpenAPI-спецификации и архитектурные диаграммы находятся в `api/` и `docs/`.
+
+## 13. CI/CD (лабораторная работа №5)
+
+CI/CD настроен через GitHub Actions (`.github/workflows/ci-cd.yml`). Workflow автоматически запускается при push в `main`, Pull Request в `main` и push тега `v*`.
+
+Этапы:
+1. Проверка импортируемости пяти модулей бизнес-сервисов.
+2. Запуск unit- и интеграционных тестов командой `python -m pytest -q`.
+3. Сборка Docker-образа; при push в `main` или тега `v*` — публикация в GitHub Container Registry (GHCR).
+
+Для публикации используется `GITHUB_TOKEN` с правом `packages: write`; токен не хранится в репозитории. Для PR выполняется сборка без публикации. Подробная инструкция и сценарий демонстрации успешного/неуспешного запуска: [`docs/cicd.md`](docs/cicd.md).
+
+Локальная проверка: `python -m pip install -r requirements.txt`, `python -m pytest -q`, `docker build -t parking-booking:local .`.
+
+**Важно:** пять сервисов в текущем проекте являются отдельными FastAPI-приложениями, но работают в одном процессе. Поэтому CI проверяет каждый модуль отдельно, а CD публикует единый образ платформы.
