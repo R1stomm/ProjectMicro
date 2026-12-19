@@ -58,4 +58,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/parking-booking:latest
+          tags: ghcr.io/r1stomm/parking-booking:latest
