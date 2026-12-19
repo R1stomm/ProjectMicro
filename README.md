@@ -117,3 +117,4 @@ CI/CD настроен через GitHub Actions (`.github/workflows/ci-cd.yml`)
 Локальная проверка: `python -m pip install -r requirements.txt`, `python -m pytest -q`, `docker build -t parking-booking:local .`.
 
 **Важно:** пять сервисов в текущем проекте являются отдельными FastAPI-приложениями, но работают в одном процессе. Поэтому CI проверяет каждый модуль отдельно, а CD публикует единый образ платформы.
+CI/CD pipeline configured with GitHub Actions.
